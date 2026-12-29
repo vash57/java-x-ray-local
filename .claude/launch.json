@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "java-xray-local",
+      "runtimeExecutable": "C:\\Program Files\\Java\\jdk-22\\bin\\java.exe",
+      "runtimeArgs": ["-jar", "backend/target/java-xray-local.jar"],
+      "port": 8080
+    }
+  ]
+}
