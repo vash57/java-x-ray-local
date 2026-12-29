@@ -1,14 +1,37 @@
 import React, { useEffect, useRef } from 'react';
 
-/** Edit mode: a textarea with line numbers. Trace mode: the same code with the running line marked. */
-export default function CodePanel({ source, onChange, step, previous, problems, tracing }) {
+/**
+ * Edit mode: a textarea with line numbers. Trace mode: the same code with the running line marked.
+ * Marks mode (complexity view): the code with the lines of the selected finding highlighted.
+ */
+export default function CodePanel({ source, onChange, step, previous, problems, tracing, marks }) {
   const lines = source.split('\n');
   const current = useRef(null);
   useEffect(() => {
     current.current?.scrollIntoView({ block: 'nearest' });
-  }, [step?.index]);
+  }, [step?.index, marks?.focus, marks?.from]);
 
   const errorLines = new Set(problems.map((p) => p.line));
+  if (marks) {
+    const key = new Set(marks.lines || []);
+    const first = marks.focus ?? marks.from;
+    return (
+      <div className="code view marks">
+        {lines.map((text, i) => {
+          const n = i + 1;
+          const inside = marks.from && n >= marks.from && n <= marks.to;
+          const cls = (key.has(n) ? 'key ' : '') + (inside ? 'inside ' : '') + (errorLines.has(n) ? 'bad-line' : '');
+          return (
+            <div key={n} className={'row ' + cls} ref={n === first ? current : null} onClick={() => marks.onLine?.(n)}>
+              <span className={'num' + (errorLines.has(n) ? ' bad' : '')}>{n}</span>
+              <span className="mark">{key.has(n) ? '●' : ''}</span>
+              <span className="text">{text || ' '}</span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
   if (!tracing) {
     const onKeyDown = (e) => {
       if (e.key === 'Tab') {

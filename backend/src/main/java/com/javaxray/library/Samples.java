@@ -2,7 +2,7 @@ package com.javaxray.library;
 
 import java.util.List;
 
-/** The built-in example programs, one per Core Java topic in the project scope. */
+/** The built-in example programs, one per Core Java topic in the project scope, then some whose ids start with "cx-" that show common complexity classes. */
 public final class Samples {
 
     private Samples() {
@@ -204,6 +204,151 @@ public final class Samples {
                                 System.out.println("Cannot divide: " + e.getMessage());
                             }
                             System.out.println("Program continues");
+                        }
+                    }
+                    """),
+            new Sample("cx-linear-search", "Complexity: linear search, O(n)",
+                    "One loop over the data: the work grows in step with the number of items.", """
+                    public class Main {
+                        static int find(int[] data, int target) {
+                            for (int i = 0; i < data.length; i++) {
+                                if (data[i] == target) {
+                                    return i;
+                                }
+                            }
+                            return -1;
+                        }
+
+                        public static void main(String[] args) {
+                            int[] data = {7, 3, 9, 4, 6};
+                            System.out.println("Found at index " + find(data, 4));
+                        }
+                    }
+                    """),
+            new Sample("cx-binary-search", "Complexity: binary search, O(log n)",
+                    "Each round throws away half of the range that is left.", """
+                    public class Main {
+                        static int find(int[] sorted, int target) {
+                            int low = 0;
+                            int high = sorted.length - 1;
+                            while (low <= high) {
+                                int mid = (low + high) / 2;
+                                if (sorted[mid] == target) {
+                                    return mid;
+                                }
+                                if (sorted[mid] < target) {
+                                    low = mid + 1;
+                                } else {
+                                    high = mid - 1;
+                                }
+                            }
+                            return -1;
+                        }
+
+                        public static void main(String[] args) {
+                            int[] sorted = {2, 5, 8, 12, 16, 23, 38};
+                            System.out.println("Found at index " + find(sorted, 23));
+                        }
+                    }
+                    """),
+            new Sample("cx-halving", "Complexity: halving loop, O(log n)",
+                    "Dividing the counter each round reaches the end very quickly.", """
+                    public class Main {
+                        public static void main(String[] args) {
+                            int n = 64;
+                            int rounds = 0;
+                            while (n > 1) {
+                                n = n / 2;
+                                rounds++;
+                            }
+                            System.out.println("Rounds: " + rounds);
+                        }
+                    }
+                    """),
+            new Sample("cx-bubble-sort", "Complexity: bubble sort, O(n²)",
+                    "A loop inside a loop: the rounds multiply.", """
+                    public class Main {
+                        public static void main(String[] args) {
+                            int[] data = {5, 2, 9, 1};
+                            int n = data.length;
+                            for (int i = 0; i < n - 1; i++) {
+                                for (int j = 0; j < n - 1 - i; j++) {
+                                    if (data[j] > data[j + 1]) {
+                                        int temp = data[j];
+                                        data[j] = data[j + 1];
+                                        data[j + 1] = temp;
+                                    }
+                                }
+                            }
+                            System.out.println("Smallest: " + data[0] + ", largest: " + data[n - 1]);
+                        }
+                    }
+                    """),
+            new Sample("cx-fibonacci", "Complexity: recursive Fibonacci, O(2ⁿ)",
+                    "Two recursive calls per call: the number of calls doubles at every level.", """
+                    public class Main {
+                        static int fib(int n) {
+                            if (n < 2) {
+                                return n;
+                            }
+                            return fib(n - 1) + fib(n - 2);
+                        }
+
+                        public static void main(String[] args) {
+                            System.out.println("fib(5) = " + fib(5));
+                        }
+                    }
+                    """),
+            new Sample("cx-merge-sort", "Complexity: merge sort, O(n log n)",
+                    "Split in halves, sort each half, then merge: log n levels of n work each.", """
+                    public class Main {
+                        static void sort(int[] data, int low, int high) {
+                            if (low >= high) {
+                                return;
+                            }
+                            int mid = (low + high) / 2;
+                            sort(data, low, mid);
+                            sort(data, mid + 1, high);
+                            merge(data, low, mid, high);
+                        }
+
+                        static void merge(int[] data, int low, int mid, int high) {
+                            int[] merged = new int[high - low + 1];
+                            int left = low;
+                            int right = mid + 1;
+                            for (int k = 0; k < merged.length; k++) {
+                                if (right > high || (left <= mid && data[left] <= data[right])) {
+                                    merged[k] = data[left];
+                                    left++;
+                                } else {
+                                    merged[k] = data[right];
+                                    right++;
+                                }
+                            }
+                            for (int k = 0; k < merged.length; k++) {
+                                data[low + k] = merged[k];
+                            }
+                        }
+
+                        public static void main(String[] args) {
+                            int[] data = {6, 2, 8, 3};
+                            sort(data, 0, data.length - 1);
+                            System.out.println("First: " + data[0] + ", last: " + data[3]);
+                        }
+                    }
+                    """),
+            new Sample("cx-list-growth", "Complexity: a list that grows, O(n) space",
+                    "Extra memory that grows with the input is auxiliary space.", """
+                    import java.util.ArrayList;
+
+                    public class Main {
+                        public static void main(String[] args) {
+                            int n = 4;
+                            ArrayList<Integer> squares = new ArrayList<>();
+                            for (int i = 1; i <= n; i++) {
+                                squares.add(i * i);
+                            }
+                            System.out.println("Squares: " + squares);
                         }
                     }
                     """));

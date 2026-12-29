@@ -1,6 +1,11 @@
 # Java X-Ray Local
 
-A step-by-step execution visualiser for small Core Java programs. It runs entirely on your own computer.
+A step-by-step execution visualiser and complexity analyser for small Core Java programs. It runs entirely on your
+own computer.
+
+**Online demo:** <https://vash57.github.io/java-x-ray-local/> replays recordings of the built-in sample programs
+(execution, bytecode, quiz and complexity analysis). It has no server behind it, so it cannot run your own code; for
+that, run the full version on your own computer as described below.
 
 ## Run it
 
@@ -16,6 +21,10 @@ interface, which only a JDK contains. Node.js is only needed for building the fr
 `.tools\node`.
 
 ## How it works
+
+The page has two views, chosen with the switch in the header: **Execution** (described here) and **Complexity**
+(described in the next section). The theme button at the top right switches between light, dark and following the
+system.
 
 1. **Code input (React).** You pick a sample or type a program and press *Run and visualise*. The page sends the
    source to `POST /api/trace`.
@@ -56,18 +65,63 @@ Browser (React + Vite)  --REST/JSON-->  Spring Boot  --JDI-->  second JVM runnin
                                           +-- H2 or MySQL (saved programs, run history)
 ```
 
+## Complexity analysis
+
+The **Complexity** view (the switch at the top of the page) estimates how a program's running time and memory grow
+with the size of its input. It reads the source only; nothing is run. The page sends the source to
+`POST /api/complexity`.
+
+How the estimate is made (`complexity/Analyser`):
+
+1. The JDK's own compiler parses and type-checks the program and hands back its syntax tree. A program that does not
+   compile gets its compile errors, not an estimate.
+2. **Loops.** For each loop the analyser looks at how the loop variable changes and what it is compared with:
+   - a fixed step up or down towards a limit: about n rounds;
+   - multiplied or divided each round (`i *= 2`, `n /= 2`), or replaced by a remainder: about log n rounds;
+   - `i * i <= n`: about √n rounds;
+   - both the start and the limit are numbers written in the code: a fixed number of rounds, O(1);
+   - a middle index and a range that is cut in half (binary search): log n; two indexes moving towards each other: n.
+
+   A loop inside a loop multiplies; loops one after another add, and the largest term is kept. A doubling outer loop
+   with an inner loop bounded by its variable is recognised as 1 + 2 + 4 + … + n = O(n).
+3. **Recursion.** The analyser counts how many times a method calls itself on the longest path (only one branch of an
+   `if` can run) and how the argument shrinks (`n - 1`, `n / 2`, a middle index, a remainder, a child node). From those
+   it solves the common shapes: linear recursion O(n), halving O(log n), two halves plus linear work O(n log n),
+   two or more calls on slightly smaller problems O(2ⁿ), a call inside a loop over the remaining choices O(n!),
+   memoised recursion O(n), and partition (quick sort) recursion O(n²) in the worst case.
+4. **Calls.** A call to another method of the program carries that method's cost. Common library calls have known
+   costs (`Arrays.sort` is O(n log n), `list.contains` is O(n), `HashSet.contains` is O(1)).
+5. **Space.** Arrays, collections that are added to inside loops, copies made by library calls, objects stored in a
+   loop and the depth of the recursion are *auxiliary* space. Parameters holding data, and a list of values written in
+   `main`, are treated as the *input*; total space is the input plus the auxiliary space.
+
+Every finding carries its Big-O, the lines it covers, the pattern that was recognised, an explanation in plain
+English, a confidence level and any assumption it needed. Selecting a finding highlights its lines in the code, and
+clicking a line selects the finding that covers it. The **Growth chart** tab plots the standard classes from O(1) to
+O(n!) for an adjustable input size, with the analysed code's class highlighted.
+
+What it does not do, on purpose:
+
+- It is a pattern recogniser, not a proof. A loop or recursion whose shape it does not recognise (a `while` that runs
+  until a queue is empty, a variable changed in two different ways, methods that call each other in a cycle) makes
+  the result **"not determined"** rather than a guess. The parts that were recognised are still explained.
+- Every input size is called `n`; it does not keep separate sizes such as n and m apart.
+- It reports the worst case. Amortised and average-case costs are mentioned only in the notes for known shapes.
+- The chart shows theoretical growth with all constant factors taken as 1. It is not a measurement of running time.
+
 ## Project layout
 
 | Path | What it is |
 | --- | --- |
 | `backend/src/main/java/com/javaxray/runner` | Module 1: compiler, bytecode reader, limits |
 | `backend/src/main/java/com/javaxray/trace` | Module 2: the JDI tracer and the step model |
-| `frontend/src` | Module 3: the visualiser (`App`, `CodePanel`, `Memory`, `Bytecode`) |
+| `backend/src/main/java/com/javaxray/complexity` | The time and space complexity analyser |
+| `frontend/src` | Module 3: the visualiser (`App`, `CodePanel`, `Memory`, `Bytecode`) and the complexity view (`ComplexityView`, `GrowthChart`) |
 | `backend/src/main/java/com/javaxray/library` | Module 4: saved programs, run history, sample programs |
 | `backend/src/main/java/com/javaxray/web` | REST API and the localhost-only filter |
-| `backend/src/test` | Tests that trace real programs |
+| `backend/src/test` | Tests that trace and analyse real programs |
 
-REST API: `GET /api/samples`, `POST /api/trace`, `GET|POST /api/programs`, `PUT|DELETE /api/programs/{id}`,
+REST API: `GET /api/samples`, `POST /api/trace`, `POST /api/complexity`, `GET|POST /api/programs`, `PUT|DELETE /api/programs/{id}`,
 `GET|DELETE /api/history`, `PUT /api/history/{id}/quiz`, `GET /api/info`.
 
 ## Database
@@ -97,6 +151,16 @@ appear in the other.
 - Only the main thread is traced. Large programs are out of scope.
 - The app runs whatever Java code it is given, with your own Windows permissions. For that reason the server listens
   on `127.0.0.1` only and refuses requests addressed to any other host name. Do not change it to listen on the network.
+
+## Online demo and licence
+
+The demo on GitHub Pages is a static copy of the page in `docs/`. With the app running, `npm run build:demo` in
+`frontend\` records the trace and the complexity report of every sample from the local server
+(`scripts/record-demo.mjs`) and builds the page in demo mode, where `demoApi.js` answers from those recordings instead
+of calling a server. Saved programs and history last only for the visit. The full app is deliberately not hosted
+online: it runs any Java code it is given, which is only safe on your own computer.
+
+The project is open source under the MIT licence (see `LICENSE`).
 
 ## Development
 

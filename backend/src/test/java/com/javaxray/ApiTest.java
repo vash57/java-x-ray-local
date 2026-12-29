@@ -69,6 +69,21 @@ class ApiTest {
     }
 
     @Test
+    void complexityIsEstimatedFromTheSource() throws Exception {
+        String body = "{\"source\":\"public class Main { public static void main(String[] a) { int n = 4; for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) System.out.println(j); } }\"}";
+        mvc.perform(post("/api/complexity").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("OK"))
+                .andExpect(jsonPath("$.summary.time.label").value("O(n²)"))
+                .andExpect(jsonPath("$.summary.time.nPow").value(2.0))
+                .andExpect(jsonPath("$.summary.auxSpace.label").value("O(1)"))
+                .andExpect(jsonPath("$.findings[0].kind").value("nested"))
+                .andExpect(jsonPath("$.findings[0].dominant").value(true));
+        mvc.perform(post("/api/complexity").contentType(MediaType.APPLICATION_JSON).content("{\"source\":\"\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void requestsForOtherHostsAreRefused() throws Exception {
         mvc.perform(get("/api/samples").with(r -> {
             r.setServerName("evil.example");

@@ -1,3 +1,5 @@
+import { demoApi } from './demoApi.js';
+
 // All calls go to the local Spring Boot server.
 async function call(path, options = {}, withResponse = false) {
   let response;
@@ -21,7 +23,7 @@ async function call(path, options = {}, withResponse = false) {
 
 const json = (method, body) => ({ method, body: JSON.stringify(body) });
 
-export const api = {
+const liveApi = {
   info: () => call('/info'),
   samples: () => call('/samples'),
   // the server also says which history record this run became, so that a quiz score can be attached to it
@@ -36,4 +38,9 @@ export const api = {
   deleteProgram: (id) => call('/programs/' + id, { method: 'DELETE' }),
   history: () => call('/history'),
   clearHistory: () => call('/history', { method: 'DELETE' }),
+  complexity: (source) => call('/complexity', json('POST', { source })),
 };
+
+/** True in the static build for GitHub Pages, which has no server behind it. */
+export const DEMO = import.meta.env.MODE === 'demo';
+export const api = DEMO ? demoApi : liveApi;

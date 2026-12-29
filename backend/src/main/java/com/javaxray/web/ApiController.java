@@ -1,5 +1,7 @@
 package com.javaxray.web;
 
+import com.javaxray.complexity.Complexity;
+import com.javaxray.complexity.ComplexityService;
 import com.javaxray.library.ExecutionRecord;
 import com.javaxray.library.ExecutionRecordRepository;
 import com.javaxray.library.Samples;
@@ -40,16 +42,21 @@ public class ApiController {
     public record QuizScore(int right, int asked) {
     }
 
+    public record ComplexityRequest(String source) {
+    }
+
     private final TraceService tracer;
+    private final ComplexityService complexity;
     private final SavedProgramRepository programs;
     private final ExecutionRecordRepository history;
     private final Limits limits;
     private final String database;
 
-    public ApiController(TraceService tracer, SavedProgramRepository programs, ExecutionRecordRepository history,
+    public ApiController(TraceService tracer, ComplexityService complexity, SavedProgramRepository programs, ExecutionRecordRepository history,
                          Limits limits, DataSource dataSource) {
         this.database = describe(dataSource);
         this.tracer = tracer;
+        this.complexity = complexity;
         this.programs = programs;
         this.history = history;
         this.limits = limits;
@@ -87,6 +94,12 @@ public class ApiController {
                 output.length() > 500 ? output.substring(0, 497) + "..." : output));
         // the id lets the page attach a quiz score to this run later
         return ResponseEntity.ok().header("X-Run-Id", String.valueOf(run.getId())).body(result);
+    }
+
+    /** Estimates time and space complexity by reading the source. The program is not run. */
+    @PostMapping("/complexity")
+    public Complexity.Report complexity(@RequestBody ComplexityRequest request) {
+        return complexity.analyse(checkSource(request.source()));
     }
 
     @GetMapping("/programs")

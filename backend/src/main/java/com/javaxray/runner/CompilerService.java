@@ -60,12 +60,12 @@ public class CompilerService {
     }
 
     /** javac insists that a public type lives in a file with the same name. */
-    static String fileName(String source) {
+    public static String fileName(String source) {
         Matcher m = PUBLIC_TYPE.matcher(COMMENTS_AND_STRINGS.matcher(source).replaceAll(" "));
         return (m.find() ? m.group(1) : "Main") + ".java";
     }
 
-    private static String hint(String code) {
+    public static String hint(String code) {
         if (code == null) {
             return null;
         }

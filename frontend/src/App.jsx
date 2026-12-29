@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './api.js';
+import { api, DEMO } from './api.js';
 import Bytecode from './Bytecode.jsx';
 import CodePanel from './CodePanel.jsx';
+import ComplexityView from './ComplexityView.jsx';
 import Memory from './Memory.jsx';
+import { applyTheme, storedTheme, watchSystem } from './theme.js';
 import Quiz from './Quiz.jsx';
 import { makeQuestion } from './quiz.js';
 
@@ -39,6 +41,19 @@ export default function App() {
   const [question, setQuestion] = useState(null);
   const [score, setScore] = useState({ right: 0, asked: 0 });
   const answered = useRef(new Set()); // steps whose question has been asked already
+  const [view, setView] = useState('run'); // 'run' = step-by-step execution, 'complexity' = complexity analysis
+  const [report, setReport] = useState(null);
+  const [reportSource, setReportSource] = useState('');
+  const [analysing, setAnalysing] = useState(false);
+  const [selected, setSelected] = useState(null); // id of the finding whose lines are highlighted
+  const [focus, setFocus] = useState(null); // lines to show when no finding is selected
+  const [cxEditing, setCxEditing] = useState(false);
+  const [theme, setTheme] = useState(storedTheme);
+
+  useEffect(() => {
+    applyTheme(theme);
+    return theme === 'auto' ? watchSystem(() => applyTheme('auto')) : undefined;
+  }, [theme]);
 
   const steps = trace?.steps || [];
   const tracing = steps.length > 0;
@@ -115,7 +130,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (!tracing || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+      if (view !== 'run' || !tracing || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(e.target.tagName)) return;
       if (e.key === 'ArrowRight') advance();
       else if (e.key === 'ArrowLeft') go((i) => i - 1);
       else if (e.key === ' ') setPlaying((p) => !p);
@@ -124,15 +139,42 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [tracing, go, advance]);
+  }, [view, tracing, go, advance]);
+
+  const analyse = useCallback(async (text) => {
+    setAnalysing(true);
+    setNotice('');
+    const result = await guard(() => api.complexity(text));
+    setAnalysing(false);
+    if (result) {
+      setReport(result);
+      setReportSource(text);
+      setCxEditing(result.status === 'COMPILE_ERROR'); // keep the editor open so the error can be fixed
+      setFocus(null);
+      // start with the finding that decides the time complexity, so the code lights up straight away
+      const main = result.findings.find((f) => f.dominant && f.section === 'time');
+      setSelected(main ? main.id : null);
+    }
+  }, [guard]);
+  const stale = !!report && reportSource !== source;
+  const openView = (next) => {
+    setView(next);
+    setError('');
+    if (next === 'complexity' && (!report || stale)) analyse(source);
+  };
 
   const load = (newTitle, newSource, id = null) => {
+    const text = newSource.endsWith('\n') ? newSource : newSource + '\n';
     setTitle(newTitle);
-    setSource(newSource.endsWith('\n') ? newSource : newSource + '\n');
+    setSource(text);
     setSavedId(id);
     setTrace(null);
     setPlaying(false);
     setNotice('');
+    setReport(null);
+    setSelected(null);
+    setCxEditing(false);
+    if (view === 'complexity') analyse(text);
   };
   const edit = (text) => {
     setSource(text);
@@ -174,40 +216,88 @@ export default function App() {
   const errors = step ? trace.stderr.slice(0, step.errLen) : trace?.stderr || '';
   const loaded = tracing ? trace.classLoads.filter((c) => c.step <= index) : [];
 
+  const complexity = view === 'complexity';
+  const basics = samples.filter((s) => !s.id.startsWith('cx-'));
+  const growth = samples.filter((s) => s.id.startsWith('cx-'));
+  const finding = report?.findings?.find((f) => f.id === selected);
+  // clicking a line selects the smallest finding that covers it
+  const selectLine = (n) => {
+    const covering = (report?.findings || []).filter((f) => f.lines.includes(n) || (n >= f.from && n <= f.to));
+    covering.sort((a, b) => (a.to - a.from) - (b.to - b.from) || (a.section === 'time' ? -1 : 1));
+    setSelected(covering.length ? covering[0].id : null);
+    setFocus(null);
+  };
+  const showMarks = complexity && report && !cxEditing && !stale;
+  const marks = !showMarks ? null
+    : finding ? { from: finding.from, to: finding.to, lines: finding.lines, onLine: selectLine }
+      : { from: focus?.from, to: focus?.to, lines: [], onLine: selectLine };
+  const problems = complexity ? (stale ? [] : report?.problems || []) : trace?.problems || [];
+  const nextTheme = { auto: 'light', light: 'dark', dark: 'auto' }[theme];
+
   return (
-    <div className="app">
+    <div className={'app' + (complexity ? ' complexity' : '')}>
       <header>
         <h1>
+          <span className="logo" aria-hidden="true">X</span>
           Java X-Ray <span>Local</span>
         </h1>
+        <div className="segmented" role="group" aria-label="What to do with the program">
+          <button className={!complexity ? 'on' : ''} onClick={() => openView('run')}>Execution</button>
+          <button className={complexity ? 'on' : ''} onClick={() => openView('complexity')}>Complexity</button>
+        </div>
+        <span className="divider" />
         <select value="" onChange={(e) => { const s = samples.find((x) => x.id === e.target.value); if (s) load(s.title, s.source); }} aria-label="Load a sample program">
           <option value="">Load a sample…</option>
-          {samples.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.title}
-            </option>
-          ))}
+          <optgroup label="Java basics">
+            {basics.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+          </optgroup>
+          <optgroup label="Complexity">
+            {growth.map((s) => <option key={s.id} value={s.id}>{s.title.replace('Complexity: ', '')}</option>)}
+          </optgroup>
         </select>
         <input className="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} aria-label="Program title" />
         <button onClick={save}>{savedId ? 'Save changes' : 'Save'}</button>
-        <button className="primary" onClick={run} disabled={busy}>
-          {busy ? 'Running…' : '▶ Run and visualise'}
-        </button>
+        {complexity ? (
+          <button className="primary" onClick={() => analyse(source)} disabled={analysing}>
+            {analysing ? 'Analysing…' : 'Analyse complexity'}
+          </button>
+        ) : (
+          <button className="primary" onClick={run} disabled={busy}>
+            {busy ? 'Running…' : '▶ Run and visualise'}
+          </button>
+        )}
         <span className="spacer" />
-        {info && <span className="muted small">JDK {info.javaVersion} · up to {info.limits.maxSteps} steps · database: {info.database}</span>}
+        {info && <span className="muted small env">JDK {info.javaVersion} · up to {info.limits.maxSteps} steps · database: {info.database}</span>}
+        <button className="small theme" onClick={() => setTheme(nextTheme)} title={'Theme: ' + theme + '. Click for ' + nextTheme + '.'} aria-label={'Theme: ' + theme + '. Switch to ' + nextTheme}>
+          {theme === 'auto' ? '◐ Auto' : theme === 'light' ? '☀ Light' : '☾ Dark'}
+        </button>
       </header>
 
+      {DEMO && (
+        <div className="banner demo">
+          <b>Online demo.</b> The sample programs are replayed from recordings, so your own code cannot be run here.{' '}
+          <a href="https://github.com/vash57/java-x-ray-local" target="_blank" rel="noreferrer">Get the full version on GitHub</a> to run it on your own computer.
+        </div>
+      )}
       {error && <div className="banner error" role="alert">{error}</div>}
       {notice && <div className="banner ok">{notice}</div>}
-      {trace && trace.status !== 'OK' && <div className={'banner ' + (trace.status === 'LIMIT_REACHED' ? 'warn' : 'error')}>{trace.message}</div>}
+      {!complexity && trace && trace.status !== 'OK' && <div className={'banner ' + (trace.status === 'LIMIT_REACHED' ? 'warn' : 'error')}>{trace.message}</div>}
 
       <main>
         <section className="panel left">
           <div className="panel-head">
             <h2>Source code</h2>
-            {tracing ? <button className="small" onClick={() => { setTrace(null); setPlaying(false); }}>Edit code</button> : <span className="muted small">edit, then run</span>}
+            {complexity ? (
+              showMarks ? <button className="small" onClick={() => setCxEditing(true)}>Edit code</button> : <span className="muted small">edit, then analyse</span>
+            ) : tracing ? <button className="small" onClick={() => { setTrace(null); setPlaying(false); }}>Edit code</button> : <span className="muted small">edit, then run</span>}
           </div>
-          <CodePanel source={source} onChange={edit} step={step} previous={previous} problems={trace?.problems || []} tracing={tracing} />
+          <CodePanel source={source} onChange={edit} step={step} previous={previous} problems={problems} tracing={!complexity && tracing} marks={marks} />
+          {complexity && showMarks && (
+            <div className="code-legend">
+              {finding ? <><span className="swatch key" /> key lines <span className="swatch inside" /> the whole construct · click a line to select what covers it</> : 'Click a line, or a card on the right, to see what it contributes.'}
+            </div>
+          )}
+          {complexity ? null : (<>
           {trace?.problems.length > 0 && (
             <ul className="problems">
               {trace.problems.map((p, i) => (
@@ -230,8 +320,22 @@ export default function App() {
             <span>Keyboard input for Scanner (optional)</span>
             <textarea rows={2} value={stdin} onChange={(e) => setStdin(e.target.value)} placeholder="Typed before the run, one value per line" spellCheck={false} />
           </label>
+          </>)}
         </section>
 
+        {complexity && (
+          <section className="panel wide">
+            <div className="panel-head">
+              <h2>Complexity analysis</h2>
+              <span className="muted small">estimated from the source code · nothing is run</span>
+            </div>
+            <ComplexityView report={report} busy={analysing} stale={stale} onAnalyse={() => analyse(source)} selected={selected}
+              onSelect={(id) => { setSelected(id); setFocus(null); setCxEditing(false); }}
+              onShowLine={(from, to) => { setSelected(null); setFocus({ from, to: to || from }); setCxEditing(false); }} />
+          </section>
+        )}
+
+        {!complexity && (<>
         <section className="panel middle">
           {!tracing ? (
             <div className="welcome">
@@ -243,6 +347,7 @@ export default function App() {
                 <li>The program runs in its own JVM while a debugger records the stack and heap before every line.</li>
                 <li>You replay the recording with Play, Pause, Next and Previous.</li>
               </ol>
+              <p>To see how the program's time and memory grow with its input, switch to <b>Complexity</b> at the top.</p>
             </div>
           ) : (
             <>
@@ -352,6 +457,7 @@ export default function App() {
             )}
           </div>
         </section>
+        </>)}
       </main>
     </div>
   );
